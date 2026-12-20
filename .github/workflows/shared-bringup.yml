@@ -1,5 +1,12 @@
 name: Shared Bringup diagnostics
 on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified package from the owning Bringup branch
+        type: boolean
+        required: false
+        default: false
   pull_request:
     paths: ['apps/bringup/**', 'scripts/*bringup*', 'tests/*bringup*', '.github/workflows/shared-bringup.yml']
 permissions:
@@ -11,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -45,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shared-bringup-${{ github.event.pull_request.head.sha }}
+          name: shared-bringup-${{ github.event.pull_request.head.sha || github.sha }}
           path: out/
           if-no-files-found: error
 
@@ -55,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -88,7 +95,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shared-bringup-baseline-${{ github.event.pull_request.head.sha }}
+          name: shared-bringup-baseline-${{ github.event.pull_request.head.sha || github.sha }}
           path: out/baseline/
           if-no-files-found: error
 
@@ -99,7 +106,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: Watch
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -149,11 +156,11 @@ jobs:
           python-version: '3.11'
       - uses: actions/download-artifact@v4
         with:
-          name: shared-bringup-${{ github.event.pull_request.head.sha }}
+          name: shared-bringup-${{ github.event.pull_request.head.sha || github.sha }}
           path: incoming/application
       - uses: actions/download-artifact@v4
         with:
-          name: shared-bringup-baseline-${{ github.event.pull_request.head.sha }}
+          name: shared-bringup-baseline-${{ github.event.pull_request.head.sha || github.sha }}
           path: incoming/baseline
       - name: Overlay invariants and cumulative fixed geometry products
         run: |
@@ -174,40 +181,50 @@ jobs:
             flags=(); if [ "$mode" = sanitized ]; then flags+=(--sanitize); fi
             BRINGUP_SYSTEM="$PWD/System" python3 Watch/scripts/test_shared_bringup_product_admission.py --bringup --runtime Runtime --x4-runtime X4Runtime --watch-product WatchProduct --wave-product WaveProduct --x4-product X4Product --assembly closure/assembly --output "closure/admission/$mode" "${flags[@]}"
           done
+      - name: Validate all release assets without credentials
+        env:
+          BRINGUP_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 Watch/scripts/publish_shared_bringup.py --validate-only
+          mkdir -p closure/package
+          cp release-assets/release-manifest.json closure/package/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shared-bringup-qualified-products-${{ github.event.pull_request.head.sha }}
+          name: shared-bringup-qualified-products-${{ github.event.pull_request.head.sha || github.sha }}
           path: closure/
           include-hidden-files: true
           if-no-files-found: error
 
   publish:
     needs: [product-assembly]
-    if: github.event.pull_request.number == 23 && github.event.pull_request.head.ref == 'work/shared-bringup-20261102' && github.event.pull_request.head.repo.full_name == 'michaelrolphone-cmyk/RiscRTE-Watch'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/work/shared-bringup-20261102' && github.repository == 'michaelrolphone-cmyk/RiscRTE-Watch'
     permissions:
       contents: write
+      pull-requests: read
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - uses: actions/download-artifact@v4
         with:
-          name: shared-bringup-qualified-products-${{ github.event.pull_request.head.sha }}
+          name: shared-bringup-qualified-products-${{ github.sha }}
           path: closure
       - name: Publish verified Bringup-only product closure
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          BRINGUP_HEAD: ${{ github.event.pull_request.head.sha }}
-          BRINGUP_BRANCH: ${{ github.event.pull_request.head.ref }}
-          BRINGUP_PR: ${{ github.event.pull_request.number }}
-        run: python3 scripts/publish_shared_bringup.py
+          BRINGUP_HEAD: ${{ github.sha }}
+          BRINGUP_PUBLISH: ${{ inputs.publish }}
+        run: python3 scripts/publish_shared_bringup.py --publish
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shared-bringup-publication-${{ github.event.pull_request.head.sha }}
+          name: shared-bringup-publication-${{ github.sha }}
           path: publication.json
           if-no-files-found: warn

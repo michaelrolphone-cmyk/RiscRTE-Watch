@@ -20,7 +20,7 @@ extern "C" bool resident_test_key_mode(){return key_mode;}
 extern "C" void resident_test_key_delivered(){++key_delivered;}
 static unsigned control_frames;
 static unsigned homes,home_finis,home_unloads,phase=99,phase_at,controls,child_subscriptions;
-static bool ready,child_done,controls_gesture;
+static bool ready,child_done,controls_gesture,exit_requested;
 static uint64_t elapsed;
 static unsigned writes;
 static std::map<std::string,std::vector<uint8_t>> saved;
@@ -52,7 +52,15 @@ extern "C" void resident_test_lifecycle(unsigned module,unsigned event){
 }
 extern "C" void resident_test_result(unsigned ms,bool running){fprintf(stderr,"RESULT writes=%u running=%d controls=%u subscriptions=%u phase=%u controls_frames=%u\n",writes,running,controls,child_subscriptions,phase,control_frames);assert(writes==1&&running&&controls==1&&child_subscriptions>=3&&control_frames>0);printf("Stopwatch preserved running state through controls elapsed=%u\n",ms);}
 static bool owner(){return true;}
-static bool health(risc_runtime_health_v1*h){h->uptime_ms=elapsed;return !child_done;}
+static bool health(risc_runtime_health_v1*h){h->uptime_ms=elapsed;return true;}
+// A refused clock callback revokes Runtime authority. Request a settled
+// exit after child finalization so Home can release its new touch lease.
+static bool request_exit(){
+ // Do not queue a fresh Home after its module has finalized.
+ if(!child_done || !home_observer)return false;
+ exit_requested=true;
+ return true;
+}
 static bool log_line(const char*s){fprintf(stderr,"Runtime: %s\n",s);if(!invocations&&!ready&&strstr(s,"ready")){ready=true;phase=0;phase_at=elapsed;}return true;}
 static void delay(uint32_t n){elapsed+=n;assert(elapsed<30000);}
 static void file(const std::string&name,const std::string&data){std::ofstream f(root+"/"+name);f<<data;assert(f.good());}
@@ -86,8 +94,8 @@ static void configure(){
 }
 int main(int argc,char**argv){
  assert(argc==7);key_mode=!strcmp(argv[6],"power-key");root=argv[1];width=std::stoul(argv[2]);height=std::stoul(argv[3]);format=std::stoul(argv[4]);mode=argv[5];configure();
- RiscBoot::KeyValueBackend storage{nullptr,get,put};RiscBoot::Port port{owner,health,delay,log_line};port.keyValue=&storage;port.bindPlatforms=[](Runtime&r){return r.registerPlatform("platform.clock",1,Runtime::Scope::Global,0,scene_test_hardware(3))&&r.registerRealtime(static_cast<const risc_realtime_control_api_v1*>(scene_test_hardware(4)));};
+ RiscBoot::KeyValueBackend storage{nullptr,get,put};RiscBoot::Port port{owner,health,delay,log_line};port.controlExitRequested=request_exit;port.keyValue=&storage;port.bindPlatforms=[](Runtime&r){return r.registerPlatform("platform.clock",1,Runtime::Scope::Global,0,scene_test_hardware(3))&&r.registerRealtime(static_cast<const risc_realtime_control_api_v1*>(scene_test_hardware(4)));};
  {RiscTest::FileSources files({root.c_str()});Runtime r(port);assert(files.bind(r));if(!r.prepare(root.c_str())){fprintf(stderr,"prepare: %s\n",r.error());return 2;}if(!r.run()){fprintf(stderr,"run: %s\n",r.error());return 3;}assert(!r.retained());}
- assert(frames>0&&invocations==1&&finis==1&&unloads==1&&visits==1&&homes==2&&home_finis==2&&home_unloads==2&&controls==1&&key_delivered==(key_mode?1u:0u));scene_test_hardware_closed();
+ assert(exit_requested&&frames>0&&invocations==1&&finis==1&&unloads==1&&visits==1&&homes==2&&home_finis==2&&home_unloads==2&&controls==1&&key_delivered==(key_mode?1u:0u));scene_test_hardware_closed();
  printf("actual Runtime Home resident %ux%u %s PASS homes=%u legacy=%u child-unloads=%u controls=%u frames=%u power-key=%u\n",width,height,mode.c_str(),homes,visits,unloads,controls,frames,key_delivered);
 }

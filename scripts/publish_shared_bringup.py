@@ -1,23 +1,47 @@
 #!/usr/bin/env python3
-"""Publish only this workflow's qualified Bringup closure; verify every public byte."""
-import gzip,hashlib,io,json,os,pathlib,shutil,tarfile,urllib.request,urllib.error
-root=pathlib.Path('closure');out=pathlib.Path('release-assets');out.mkdir()
+"""Validate the qualified Bringup package locally or publish by explicit dispatch."""
+import argparse,gzip,hashlib,io,json,os,pathlib,shutil,tarfile,urllib.request,urllib.error
+parser=argparse.ArgumentParser(description=__doc__)
+mode=parser.add_mutually_exclusive_group(required=True)
+mode.add_argument('--validate-only',action='store_true')
+mode.add_argument('--publish',action='store_true')
+args=parser.parse_args()
+if not __debug__:
+    raise RuntimeError('Validation requires Python assertions')
+root=pathlib.Path('closure')
+out=pathlib.Path('release-assets')
+branch='work/shared-bringup-20261102'
+lanes={'watch','wave','x4'}
 repo=os.environ['GITHUB_REPOSITORY'];head=os.environ['BRINGUP_HEAD']
 assert repo=='michaelrolphone-cmyk/RiscRTE-Watch'
-assert os.environ['BRINGUP_BRANCH']=='work/shared-bringup-20261102' and os.environ['BRINGUP_PR']=='23'
+if args.publish and (os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or
+                     os.environ.get('GITHUB_REF')!='refs/heads/'+branch or
+                     os.environ.get('GITHUB_SHA')!=head or
+                     os.environ.get('BRINGUP_PUBLISH')!='true'):
+    raise SystemExit('Publication requires an explicit dispatch on the owning Bringup branch')
+out.mkdir()
 assert (root/'source/Watch.head').read_text().strip()==head
 assembly=json.loads((root/'assembly/assembly.json').read_text())
+assert set(assembly['products'])==lanes
 assert assembly['packed'] and assembly['usb_candidate_included'] is False
 assert assembly['baseline_tag']=='home-shared-83afd19e5184eb511cc205299c83eb9cb5c05430'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 canonical=root/'application/bringup.elf'
-assert sha(canonical)==assembly['shared_elf_sha256']
+build=json.loads((root/'application/build.json').read_text())
+assert build['source_revision']==head
+assert build['bytes']==canonical.stat().st_size
+assert build['manifest_sha256']==sha(root/'application/bringup.json')
+assert sha(canonical)==build['sha256']==assembly['shared_elf_sha256']
+assert json.loads((root/'baseline/baseline.json').read_text())['tag']==assembly['baseline_tag']
+assembly_hash=sha(root/'assembly/assembly.json')
 for mode in ('normal','sanitized'):
  receipt=json.loads((root/f'admission/{mode}/receipt.json').read_text())
  assert receipt['sanitized']==(mode=='sanitized')
  assert receipt['product_binding']['bringup_source_commit']==head
- assert set(receipt['products'])=={'watch','wave','x4'}
+ assert receipt['product_binding']['assembly_sha256']==assembly_hash
+ assert set(receipt['products'])==lanes
  for lane,result in receipt['products'].items():
+  assert result['results'], 'Missing product admission results'
   for row in result['results']:
    evidence=row['result']
    assert evidence['prepared'] and evidence['cohort_validated']
@@ -34,7 +58,7 @@ for name in ('bringup.elf','bringup.json','build.json','SOURCE-NOTICE.txt'):
  shutil.copyfile(root/'application'/name,out/name)
 shutil.copyfile(root/'assembly/assembly.json',out/'assembly.json')
 shutil.copyfile(root/'baseline/baseline.json',out/'baseline.json')
-shutil.copyfile(pathlib.Path('docs/shared-bringup/UPGRADE.md'),out/'UPGRADE.md')
+shutil.copyfile(pathlib.Path(__file__).resolve().parents[1]/'docs/shared-bringup/UPGRADE.md',out/'UPGRADE.md')
 for p in sorted((root/'source').iterdir()):shutil.copyfile(p,out/('source-'+p.name))
 buf=io.BytesIO()
 with tarfile.open(fileobj=buf,mode='w') as tar:
@@ -48,6 +72,12 @@ with tarfile.open(fileobj=buf,mode='w') as tar:
 (out/'qualification.tar.gz').write_bytes(gzip.compress(buf.getvalue(),mtime=0))
 assets=[{'name':p.name,'size':p.stat().st_size,'sha256':sha(p)} for p in sorted(out.iterdir())]
 (out/'release-manifest.json').write_text(json.dumps({'source':head,'shared_elf_sha256':sha(canonical),'assets':assets,'hardware_tested':False},indent=2)+'\n')
+manifest=out/'release-manifest.json'
+if args.validate_only:
+    print('Validated Bringup package',head,'assets',len(assets)+1,'manifest',sha(manifest))
+    raise SystemExit(0)
+if manifest.read_bytes()!=(root/'package/release-manifest.json').read_bytes():
+    raise SystemExit('Package differs from read-only admission')
 tag='bringup-shared-'+head
 token=os.environ['GITHUB_TOKEN'];api='https://api.github.com/repos/'+repo
 def request(url,method='GET',data=None,ctype='application/json'):
@@ -58,6 +88,10 @@ body=('One byte-identical Bringup ELF for X4, T-Watch and Waveshare. Preserves n
  'Three fixed-size product stores/SD packages are a Bringup-only overlay of published Home/Contexts '+assembly['baseline_tag']+'. '
  'All unrelated canonical bytes, including existing USB, are unchanged. Lossless ordinary-application storage envelopes may differ only where recorded in assembly.json to retain SPIFFS reserve. Unpublished shared USB changes are not included. '
  'Runtime graph/ELF admission and normal/sanitized host tests passed. Hardware operation is not claimed. These are companion application stores, not full flash images; use the exact published baseline native firmware and existing data-preserving installation process.')
+# A branch with a reused name cannot publish under the identity of PR 23.
+owner=json.loads(request(api+'/pulls/23'))['head']
+if owner['ref']!=branch or owner['repo']['full_name']!=repo or owner['sha']!=head:
+    raise SystemExit('Publication source does not match the owning pull request')
 try:release=json.loads(request(api+'/releases/tags/'+tag))
 except urllib.error.HTTPError as e:
  if e.code!=404:raise

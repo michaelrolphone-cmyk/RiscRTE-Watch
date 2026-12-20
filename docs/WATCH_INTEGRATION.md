@@ -37,3 +37,20 @@ For shared diagnostics, follow `.github/workflows/shared-bringup.yml` with its
 own System pin. Its checks include the native UI, shared controller, ASan and
 UBSan, independent ELF rebuilds, and product store admission. Hardware wake,
 battery, touch and radio behavior still require device testing.
+
+## Shared Bringup release controls
+
+Pull requests exercise the native and shared diagnostics, build the target
+twice, assemble all three stores and SD packages, and run ordinary and
+sanitized Runtime admission. The publisher then runs in `--validate-only`
+mode without a token. It checks the source revision, product receipts, store
+round trips and hashes, builds the release assets locally, and records
+`package/release-manifest.json` in the qualified-products artifact.
+
+A push to main never publishes a Bringup release. Publication requires a
+manual dispatch of **Shared Bringup diagnostics** on
+`work/shared-bringup-20261102` with **publish** explicitly enabled. The
+publisher reproduces and compares the read-only manifest and verifies that
+the selected commit belongs to the original Watch PR #23 before it can write
+a prerelease. All uploaded assets are read back and verified. The branch
+must still exist and match the original review head.
