@@ -73,7 +73,7 @@ int main(void){
  reset();mode=2;assert(watch_runtime_open(&c,&runtime,true)&&!c.desk_resume&&desk_reads==0);assert(watch_runtime_close(&c));
  for(int i=0;i<2;i++){reset();read_result=i?-99:RISC_RETAINED_WAKE_CONTEXT;assert(!watch_runtime_open(&c,&runtime,true)&&c.halted);assert(!watch_runtime_close(&c)&&releases==0);}
  reset();assert(watch_runtime_open(&c,&runtime,true));stage_result=RISC_RETAINED_WAKE_INVALID;assert(watch_runtime_stage_desk(&c,&record)==0&&!c.halted);stage_result=-99;assert(watch_runtime_stage_desk(&c,&record)==-2&&c.halted&&!watch_runtime_close(&c)&&releases==0);
- 
+
  twatch_rtc_time_v1 date={0};uint16_t fraction=999;int64_t utc=0;
  reset();assert(watch_runtime_open(&c,&runtime,true)&&acquires==2&&civil_calls==0);
  assert(!watch_runtime_read_projected(&c,&utc,&date,&fraction)&&civil_calls==0);

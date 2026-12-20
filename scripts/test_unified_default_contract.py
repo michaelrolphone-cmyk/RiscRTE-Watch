@@ -20,7 +20,17 @@ def contract():
             arguments.extend(x.value for x in node.args if isinstance(x,ast.Constant) and isinstance(x.value,str))
         if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='FLAGS' for t in node.targets):
             defines=[n.value for n in ast.walk(node.value) if isinstance(n,ast.Constant) and isinstance(n.value,str)]
-    assert set(arguments)-{'--'}=={'--output','--cc','--role','--automatic-provision','--serial-transfer-mode','--shared-view-output','--shared-system'}, arguments
+    assert set(arguments)-{'--'}=={'--output','--cc','--role','--shared-view-output','--shared-system','--automatic-provision','--serial-transfer-mode',
+        '--time-authority','--unset-time-local','--native-alarm-v2','--clock-edit-authority',
+        '--native-quick-actions','--native-performance-runtime','--interaction-trace'}, arguments
+    options={node.args[0].value:node for node in ast.walk(tree)
+             if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr=='add_argument'
+             and node.args and isinstance(node.args[0],ast.Constant)}
+    assert {kw.arg:ast.literal_eval(kw.value) for kw in options['--time-authority'].keywords if kw.arg in ('choices','default')} == {'choices':['external-rtc','native'],'default':'external-rtc'}
+    for option in ('--native-alarm-v2','--clock-edit-authority','--native-quick-actions','--interaction-trace'):
+        assert any(kw.arg=='action' and ast.literal_eval(kw.value)=='store_true' for kw in options[option].keywords)
+        assert not any(kw.arg=='default' and ast.literal_eval(kw.value) for kw in options[option].keywords)
+    assert not any(value in defines for value in ('-DWATCH_NATIVE_TIME_AUTHORITY','-DWATCH_NATIVE_ALARM_V2','-DALARM_SERVICE_CLOCK_EDIT_V2','-DPORTABLE_QUICK_CAPABILITY_SAFE','-DWATCH_PERFORMANCE_TRACE','-DWATCH_INTERACTION_TRACE'))
     assert not any('WATCH_SERIAL_TRANSFER_MODE' in value for value in defines)
     assert '-DWATCH_AUTOMATIC_PROVISION' in defines
     assert 'WATCH_SERIAL_TRANSFER_MODE' not in (ROOT/'apps/clock/crown.c').read_text()

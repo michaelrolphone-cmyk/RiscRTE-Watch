@@ -52,7 +52,14 @@ static uint32_t watch_alarm_duration(const alarm_sleep_v1 *s) {
     if(!s->deadline)return 0;
     if(s->deadline<=s->rtc_seconds)return 1;
     uint32_t seconds=s->deadline-s->rtc_seconds;
+#ifdef WATCH_NATIVE_ALARM_V2
+    /* UTC samples contain whole seconds. Wake conservatively before the
+       possible fractional deadline; this is not a physical latency bound. */
+    if(seconds>RISC_TIMED_SLEEP_MAX_MS/1000u)return RISC_TIMED_SLEEP_MAX_MS;
+    return seconds>1u?(seconds-1u)*1000u:1u;
+#else
     return seconds>RISC_TIMED_SLEEP_MAX_MS/1000u?RISC_TIMED_SLEEP_MAX_MS:seconds*1000u;
+#endif
 }
 /* Current cohorts explicitly require the append-only service sleep suffix.
  * Frozen historical builds keep the old prefix contract and source inputs. */

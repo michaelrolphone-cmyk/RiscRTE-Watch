@@ -48,6 +48,12 @@ static bool clock_alarm_refresh_checked(void) {
  * acquired malformed interface is still an error and retains normal cleanup. */
 static bool clock_alarm_open_optional(void) {
     clock_alarm_attempted=true;
+#ifdef WATCH_NATIVE_ALARM_V2
+    /* Explicit API2 manifests require the scheduler. The optional facade
+     * belongs to shared Home and has a different capability name. */
+    bool opened=portable_alarm_open(&clock_alarm,rt);
+    return clock_alarm_custody_live()&&opened;
+#else
 #ifdef ALARM_SERVICE_TAGGED_V2
     memset(&clock_alarm,0,sizeof(clock_alarm));clock_alarm.grant.struct_size=sizeof(clock_alarm.grant);
     bool acquired=rt->acquire(ALARM_SERVICE_FACADE_CAPABILITY,ALARM_SERVICE_FACADE_API,0,&clock_alarm.grant);
@@ -65,6 +71,7 @@ static bool clock_alarm_open_optional(void) {
     if(clock_alarm.grant.api||clock_alarm.grant.slot||clock_alarm.grant.generation)return false;
     rt->diagnostic("WATCH_CLOCK alarm-service=unavailable alarms=disabled");
     return true;
+#endif
 }
 static bool clock_alarm_failed_cleaned,clock_alarm_error_seen;
 static int32_t clock_alarm_seen_error;
@@ -198,7 +205,9 @@ static bool clock_alarm_foreground(void) {
     for(;;) {
         if(redraw) {
             risc_display_surface_v1 s={0};
-            if(!frame(&s) || !nova_watch_alarm_label_render(&s,clock_alarm.status.label,clock_alarm.status.occurrence.kind==ALARM_KIND_COUNTDOWN,
+            const watch_layout_rect *bounds=&clock_viewport.layout.safe;
+            const risc_display_rect_v1 safe={bounds->x,bounds->y,bounds->width,bounds->height};
+            if(!frame(&s) || !nova_watch_alarm_label_render_safe(&s,&safe,clock_alarm.status.label,clock_alarm.status.occurrence.kind==ALARM_KIND_COUNTDOWN,
                clock_alarm.status.state==ALARM_STATE_BLOCKED,clock_alarm.status.error==ALARM_RTC,
                clock_alarm.status.state==ALARM_STATE_DISMISSING,clock_alarm.status.output_uncertain,
                clock_alarm.status.occurrence.generation!=0) || !present() ||
@@ -215,8 +224,9 @@ static bool clock_alarm_foreground(void) {
         portable_touch_sample sample;portable_touch_read(&alert_touch,&sample);
         if(!clock_canvas_live())return false;
         bool tap=sample.valid && sample.released && sample.tap_eligible && !sample.cancelled && !sample.moved;
-        bool retry=tap && sample.y>=watch_home_alarm_retry_at(clock_viewport.width,clock_viewport.height);
-        bool dismiss=(events&3u) || (tap && sample.y>=watch_home_alarm_dismiss_at(clock_viewport.width,clock_viewport.height) && sample.y<watch_home_alarm_retry_at(clock_viewport.width,clock_viewport.height));
+        unsigned action=tap?watch_home_alarm_action(&clock_viewport.layout.safe,sample.x,sample.y):0u;
+        bool retry=action==2u;
+        bool dismiss=(events&3u) || action==1u;
 #ifdef WATCH_HOME_CANVAS
         if(clock_canvas_selected){
             bool controls=false;

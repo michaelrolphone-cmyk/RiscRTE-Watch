@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('build_inputs',ROOT/'scripts/build_inputs.py')
@@ -29,6 +30,23 @@ class Inputs(unittest.TestCase):
         self.assertIn("'apps/clock/clock_resident.inc'",source)
         self.assertIn("{'app_main','risc_resident_app_descriptor_v1'} if role=='default' else {'app_main'}",source)
         self.assertIn("exports!=exports_expected",source)
+
+    def test_native_profiles_require_a_complete_pair(self):
+        profile = json.loads((ROOT/'profiles/native-quick-actions.json').read_text())
+        restored = ['40e7222b390023a79288ddc369ffa2f485f85486', '2e3fb04c17119a6371a3f286efbdf178ab9673eb']
+        original = [profile['system'], profile['utilities']]
+
+        def resolve(*pair):
+            with patch.object(module, 'git', side_effect=[sha.encode() for sha in pair]):
+                return module.native_profile_inputs(profile, 'System', 'Utilities')
+
+        self.assertEqual(resolve(*original), profile)
+        selected = resolve(*restored)
+        self.assertEqual([selected['system'], selected['utilities']], restored)
+        self.assertEqual(selected['original_pins'], dict(zip(('system', 'utilities'), original)))
+        for pair in [(restored[0], original[1]), (original[0], restored[1]), ('0'*40, '0'*40)]:
+            with self.assertRaisesRegex(RuntimeError, 'complete native Home profile'):
+                resolve(*pair)
 
     def test_pinned_bytes_and_rejection(self):
         with tempfile.TemporaryDirectory() as directory:

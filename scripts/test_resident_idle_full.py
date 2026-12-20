@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser(description=__doc__)
 for name in ('system','utilities','output'):p.add_argument('--'+name,type=Path,required=True)
 p.add_argument('--sanitized',action='store_true');p.add_argument('--production-flags',action='store_true');a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
-text=(ROOT/'tests/fast_wake_clock_test.c').read_text().replace('static const risc_runtime_api_v1 fast_runtime=','static risc_runtime_api_v1 fast_runtime=').replace('int main(void){','int inherited_fast_main(void){')
+text=(ROOT/'tests/fast_wake_clock_test.c').read_text().replace('static const risc_runtime_api_v1 fast_runtime=','static risc_runtime_api_v1 fast_runtime=').replace('int WATCH_FAST_WAKE_TEST_ENTRY(void){','int inherited_fast_main(void){')
 # The old fixture's exact startup latency assertions apply to no-continuation
 # first-frame ordering. Replace only those admission-phase expectations for the
 # new pre-frame resident callback; retain settled provider and custody assertions.

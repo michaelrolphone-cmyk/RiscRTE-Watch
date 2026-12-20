@@ -14,6 +14,9 @@
 #endif
 #include "../clock/display_time.h"
 #include <string.h>
+#ifdef WATCH_NATIVE_TIME_AUTHORITY
+#include "PortableTimeZonePreference.h"
+#endif
 #ifdef WATCH_SHARED_HOME_CIVIL
 #ifdef WATCH_SHARED_HOME_BOOT
 #include "RiscCivilClockV1.h"
@@ -44,6 +47,10 @@ typedef struct {
 #endif
  bool rtc_reconcile_pending; /* RTC absent/unreadable/unset or seed not accepted. */
  uint32_t cause;
+#ifdef WATCH_NATIVE_TIME_AUTHORITY
+ portable_timezone_rule display_zone;
+ bool display_zone_valid;
+#endif
 #ifdef WATCH_SHARED_HOME_RETAINED
  bool desk_supported,desk_resume;
  portable_desk_record desk_record;
@@ -296,6 +303,13 @@ static inline int watch_runtime_stage_desk(watch_clock_runtime *c,const portable
 }
 #endif
 static bool watch_runtime_seed(watch_clock_runtime *c,const twatch_rtc_api_v1 *rtc) {
+#ifdef WATCH_NATIVE_TIME_AUTHORITY
+ /* Explicit Runtime-owned time: validate custody and shape, never seed from
+  * an external clock or manufacture a date. A valid UNSET stays UNSET. */
+ (void)rtc;c->fallback=NULL;c->rtc_reconcile_pending=false;
+ risc_realtime_snapshot_v1 sample;
+ return watch_runtime_snapshot(c,&sample);
+#else
  c->rtc_reconcile_pending=true;
  risc_realtime_snapshot_v1 sample;
  if(!watch_runtime_snapshot(c,&sample))return false;
@@ -330,18 +344,67 @@ static bool watch_runtime_seed(watch_clock_runtime *c,const twatch_rtc_api_v1 *r
  if(rc==RISC_REALTIME_CONTEXT)watch_runtime_halt(c);
  if(rc==RISC_REALTIME_OK){c->fallback=NULL;c->rtc_reconcile_pending=false;}
  return rc==RISC_REALTIME_OK;
+#endif
 }
+#ifdef WATCH_NATIVE_TIME_AUTHORITY
+/* Read-only shared namespace-1 policy. A missing preference is the same virtual
+ * UTC default as native Settings; malformed/unavailable data is not confirmed. */
+static int watch_runtime_load_zone(watch_clock_runtime *c,const risc_key_value_v1 *kv) {
+ char id[PORTABLE_TIMEZONE_ID_BYTES];
+ int loaded=portable_timezone_preference_load(kv,id);
+ c->display_zone_valid=(loaded==PORTABLE_TIMEZONE_LOADED || loaded==PORTABLE_TIMEZONE_MISSING) &&
+  portable_timezone_resolve(id,sizeof(id),&c->display_zone)==PORTABLE_TIMEZONE_OK;
+ return loaded;
+}
+#endif
+#ifdef WATCH_UNSET_TIME_LOCAL
+#ifndef WATCH_NATIVE_TIME_AUTHORITY
+#error An explicit unset-time default requires native UTC authority
+#endif
+/* Product opt-in only: an owner-selected initial calendar is not synchronized
+ * time. A valid native clock, including Settings updates and retained wake,
+ * always wins. No saved timestamp is mistaken for elapsed powered-off time. */
+static bool watch_runtime_initialize_unset(watch_clock_runtime *c) {
+ risc_realtime_snapshot_v1 sample;
+ if(!watch_runtime_snapshot(c,&sample))return false;
+ if(sample.validity==RISC_REALTIME_VALID)return true;
+ if(!c->display_zone_valid)return true; /* Keep an unconfirmed zone explicit. */
+ const portable_timezone_civil local={WATCH_UNSET_TIME_LOCAL,0};
+ portable_timezone_inverse inverse;
+ if(portable_timezone_local_to_utc(&c->display_zone,&local,&inverse)!=PORTABLE_TIMEZONE_OK ||
+    inverse.count!=1 || inverse.candidate[0].epoch<0 || inverse.candidate[0].epoch>INT32_MAX)return false;
+ const int64_t epoch=inverse.candidate[0].epoch;
+ int rc=c->time->seed(c->time->context,epoch,0);
+ if(rc==RISC_REALTIME_CONTEXT){watch_runtime_halt(c);return false;}
+ if(rc!=RISC_REALTIME_OK || !watch_runtime_snapshot(c,&sample) || sample.validity!=RISC_REALTIME_VALID)return false;
+ /* Same one-second readback budget as explicit native Settings Save. */
+ int64_t delta=sample.epoch_seconds-epoch;
+ if(delta<0 || delta>1 || (delta==1 && sample.nanoseconds))return false;
+ c->runtime->diagnostic("WATCH_CLOCK time=explicit-unset-default verified=true synchronized=false");
+ return true;
+}
+#endif
 static inline bool watch_runtime_read(watch_clock_runtime *c,twatch_rtc_time_v1 *out,uint16_t *fraction_ms) {
  if(!watch_runtime_live(c))return false;
+#ifndef WATCH_NATIVE_TIME_AUTHORITY
  if(c->fallback) {
   twatch_rtc_time_v1 date={0};
   bool read=c->fallback->read(c->fallback->context,&date);
   if(!watch_runtime_live(c)||!read||!tw_valid_time(&date))return false;
   *out=date;*fraction_ms=0;return true;
  }
+#endif
  risc_realtime_snapshot_v1 sample;
- if(!watch_runtime_snapshot(c,&sample) || sample.validity!=RISC_REALTIME_VALID ||
-    !watch_runtime_calendar(sample.epoch_seconds,out))return false;
+ if(!watch_runtime_snapshot(c,&sample) || sample.validity!=RISC_REALTIME_VALID)return false;
+#ifdef WATCH_NATIVE_TIME_AUTHORITY
+ portable_timezone_civil civil;
+ if(!c->display_zone_valid || portable_timezone_utc_to_local(&c->display_zone,sample.epoch_seconds,&civil,NULL)!=PORTABLE_TIMEZONE_OK)return false;
+ *out=(twatch_rtc_time_v1){.year=(uint16_t)civil.year,.month=civil.month,.day=civil.day,
+  .weekday=civil.weekday,.hour=civil.hour,.minute=civil.minute,.second=civil.second};
+ if(!tw_valid_time(out))return false;
+#else
+ if(!watch_runtime_calendar(sample.epoch_seconds,out))return false;
+#endif
  *fraction_ms=(uint16_t)(sample.nanoseconds/1000000u);return true;
 }
 static bool watch_runtime_stage(watch_clock_runtime *c) {

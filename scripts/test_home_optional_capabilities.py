@@ -16,7 +16,7 @@ text=fixture_source.read_text()
 changes=[
  ('static bool fast_diagnostic(const char*s){','static bool fast_diagnostic(const char*s){fprintf(stderr,"%s\\n",s);'),
  ('static const risc_runtime_api_v1 fast_runtime=','static risc_runtime_api_v1 fast_runtime='),
- ('int main(void){','int inherited_fast_main(void){'),
+ ('int WATCH_FAST_WAKE_TEST_ENTRY(void){','int inherited_fast_main(void){'),
  (' if(fail_capability&&!strcmp(n,fail_capability))return false;',''),
  ('assert(points_loads==1&&face.points==&clock_points_view', 'assert(points_loads==(fail_capability&&!strcmp(fail_capability,RISC_KEY_VALUE_CAPABILITY)?0u:1u)&&face.points==&clock_points_view'),
  (' const void*p=NULL;',' if(fail_capability&&!strcmp(n,fail_capability))return false;\n const void*p=NULL;'),

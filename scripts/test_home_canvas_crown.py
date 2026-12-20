@@ -19,7 +19,7 @@ text=fixture_source.read_text()
 changes=[
  ('static bool fast_diagnostic(const char*s){','static bool fast_diagnostic(const char*s){fprintf(stderr,"%s\\n",s);'),
  ('static const risc_runtime_api_v1 fast_runtime=','static risc_runtime_api_v1 fast_runtime='),
- ('int main(void){','int inherited_fast_main(void){'),
+ ('int WATCH_FAST_WAKE_TEST_ENTRY(void){','int inherited_fast_main(void){'),
 ]
 for before,after in changes:
  assert text.count(before)==1,(before,text.count(before));text=text.replace(before,after)

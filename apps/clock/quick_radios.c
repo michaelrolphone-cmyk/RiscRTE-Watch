@@ -20,8 +20,14 @@ static void reflect(const pqa_radios*s,pqa_state*u) {
  u->wifi_valid=s->valid&&s->wifi_available;u->bluetooth_valid=s->valid&&s->bluetooth_available;
 #endif
  u->wifi_enabled=!!(s->flags&PORTABLE_RADIO_WIFI);u->bluetooth_enabled=!!(s->flags&PORTABLE_RADIO_BLUETOOTH);u->airplane=!!(s->flags&PORTABLE_RADIO_AIRPLANE);
+#ifdef PORTABLE_QUICK_CAPABILITY_SAFE
+ u->airplane=u->airplane&&u->radios_valid;
+#endif
 }
 static bool set_hardware(const wifi_api_v1*w,const portable_bluetooth_control_v1*b,uint8_t flags,bool preserve) {
+#ifdef PORTABLE_QUICK_CAPABILITY_SAFE
+ if(w){wifi_link_t observed=w->status(w->context);if(observed!=WIFI_LINK_DOWN&&observed!=WIFI_LINK_JOINING&&observed!=WIFI_LINK_UP)return false;}
+#endif
  if(w && !(flags&PORTABLE_RADIO_WIFI) && (!w->disconnect_checked(w->context)||w->status(w->context)!=WIFI_LINK_DOWN))return false;
  if(!b)return true;
  uint8_t actual=PORTABLE_BLUETOOTH_RETAINED;
@@ -86,15 +92,24 @@ bool pqa_radios_load(pqa_radios*s,pqa_state*u,const risc_runtime_api_v1*rt) {
  /* An unreadable/corrupt desired state must not leave a previously enabled
   * controller running behind disabled controls. Prove each available radio Off without
   * overwriting the bad record; failed cleanup retains the invocation. */
- #if defined(PORTABLE_QUICK_CAPABILITY_SAFE) || defined(PORTABLE_QUICK_RADIO_AVAILABILITY)
+#ifdef PORTABLE_QUICK_CAPABILITY_SAFE
+ s->available=w&&b;
+ s->wifi_available=wg.api!=NULL;s->bluetooth_available=bg.api!=NULL;
+ bool ok=(!wg.api||w)&&(!bg.api||b)&&set_hardware(w,b,s->valid?s->flags:0,true);
+#else
+#ifdef PORTABLE_QUICK_RADIO_AVAILABILITY
  s->wifi_available=w!=NULL;s->bluetooth_available=b!=NULL;s->available=w||b;
 #else
  s->available=w&&b;
 #endif
  bool ok=set_hardware(w,b,s->valid?s->flags:0,true);
+#endif
  if(!s->valid)u->error_flags|=PQA_ERROR_RADIO|PQA_ERROR_SAVE;
  if(bg.api&&!rt->release(&bg))ok=false;
  if(wg.api&&!rt->release(&wg))ok=false;
+#ifdef PORTABLE_QUICK_CAPABILITY_SAFE
+ if(!ok)s->valid=false;
+#endif
  reflect(s,u);if(!ok)u->error_flags|=PQA_ERROR_RADIO;
  return ok;
 }
@@ -104,11 +119,16 @@ bool pqa_radios_apply_user(pqa_radios*s,pqa_state*u,const risc_runtime_api_v1*rt
 bool pqa_radios_apply(pqa_radios*s,pqa_state*u,const risc_runtime_api_v1*rt,uint32_t actions) {
 #endif
  if(!(actions&(PQA_WIFI|PQA_BLUETOOTH|PQA_AIRPLANE)))return true;
+#ifdef PORTABLE_QUICK_CAPABILITY_SAFE
+ bool supported=(actions&PQA_AIRPLANE)?s->available:(actions&PQA_WIFI)?s->wifi_available:s->bluetooth_available;
+ if(!s->valid||!supported){u->error_flags|=PQA_ERROR_RADIO;return true;}
+#else
  if(!s->valid||!s->available){u->error_flags|=PQA_ERROR_RADIO;return true;}
-#if defined(PORTABLE_QUICK_CAPABILITY_SAFE) || defined(PORTABLE_QUICK_RADIO_AVAILABILITY)
+#ifdef PORTABLE_QUICK_RADIO_AVAILABILITY
  if(((actions&PQA_WIFI)&&!s->wifi_available)||((actions&PQA_BLUETOOTH)&&!s->bluetooth_available)){
   u->error_flags|=PQA_ERROR_RADIO;return true;
  }
+#endif
 #endif
  uint8_t next=s->flags;
  if(actions&PQA_AIRPLANE) {
@@ -125,14 +145,19 @@ bool pqa_radios_apply(pqa_radios*s,pqa_state*u,const risc_runtime_api_v1*rt,uint
  risc_runtime_capability_v1 kg;(void)bind(rt,&kg,RISC_KEY_VALUE_CAPABILITY,1);
 #endif
  const wifi_api_v1*w=wifi(&wg);const portable_bluetooth_control_v1*b=ble(&bg);
+#ifdef PORTABLE_QUICK_CAPABILITY_SAFE
+ bool providers=(!wg.api||w)&&(!bg.api||b)&&((actions&PQA_AIRPLANE)?w&&b:(actions&PQA_WIFI)?w!=NULL:b!=NULL);
+ bool changed=providers&&set_hardware(w,b,next,false);bool ok=true;
+#else
  /* A provider disappearing between reflection and explicit action is not
   * success. Do not persist an unconfirmed transition. */
-#if defined(PORTABLE_QUICK_CAPABILITY_SAFE) || defined(PORTABLE_QUICK_RADIO_AVAILABILITY)
+#ifdef PORTABLE_QUICK_RADIO_AVAILABILITY
  bool same=(w!=NULL)==s->wifi_available&&(b!=NULL)==s->bluetooth_available;
 #else
  bool same=w&&b;
 #endif
  bool changed=same&&set_hardware(w,b,next,false);bool ok=true;
+#endif
 #ifdef PORTABLE_QUICK_ATOMIC_PREFERENCES
  const uint8_t record[]={0x51,1,next,(uint8_t)(next^0xa5u)};
  bool saved=changed&&save&&save(context,PORTABLE_RADIO_KEY,record,4,NULL);
@@ -146,7 +171,11 @@ bool pqa_radios_apply(pqa_radios*s,pqa_state*u,const risc_runtime_api_v1*rt,uint
   /* An explicit operation failed. Prove restoration; otherwise retain the
    * invocation instead of claiming Off or proceeding into native sleep. */
   u->error_flags|=PQA_ERROR_RADIO|PQA_ERROR_SAVE;
+#ifdef PORTABLE_QUICK_CAPABILITY_SAFE
+  ok=providers&&set_hardware(w,b,s->flags,false);
+#else
   ok=set_hardware(w,b,s->flags,false)&&same;
+#endif
  }
 #ifndef PORTABLE_QUICK_ATOMIC_PREFERENCES
  if(kg.api&&!rt->release(&kg))ok=false;

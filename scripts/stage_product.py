@@ -121,6 +121,10 @@ def stage(store: Store, apps: Store, services: Store, profile: dict[str, Any],
         path = safe_path(selection["manifest"])
         for capability in document(store[path])["provides"]:
             provided.setdefault(request_key(capability), []).append(path)
+    # A product may explicitly select optional services. The common template
+    # describes available interfaces, the signed profile decides the grants.
+    home = document(apps['default.json'])
+    allowed_services = {request_key(r) for r in home['requires'] + home.get('optional', [])}
     extra: list[dict[str, Any]] = []
     for selection in profile.get("services", []):
         directory, artifact = safe_path(selection["directory"]), safe_path(selection["artifact"])
@@ -132,7 +136,7 @@ def stage(store: Store, apps: Store, services: Store, profile: dict[str, Any],
                 and len(manifest["provides"]) == 1, "Invalid selected service artifact")
         cap, api = request_key(manifest["provides"][0])
         require((cap, api) == request_key(selection), "Service provides a different function")
-        require((cap, api) in {request_key(r) for r in document(apps["default.json"])["requires"]},
+        require((cap, api) in allowed_services,
                 "Home does not declare selected service: " + cap)
         target_manifest, target_elf = safe_path(directory + "/manifest.json"), safe_path(directory + "/driver.elf")
         raw = services[source_elf]
@@ -177,6 +181,13 @@ def stage(store: Store, apps: Store, services: Store, profile: dict[str, Any],
         old, new = document(store[name]), document(apps[name])
         require(old["id"] == new["id"] and old["file_name"] == new["file_name"], "Application identity/path changed")
         old.update(version=new["version"], requires=declared if role == "default" else [])
+        # Home owns its label/visibility, not the legacy persisted ID. Preserve
+        # every other product field, including the product-specific Clock route
+        # visibility (visible T-Watch shortcut versus hidden Waveshare shim).
+        if role == "default":
+            for field in ("display_name", "launcher_visible"):
+                if field in new:
+                    old[field] = new[field]
         out[name], out[role + ".elf"] = encoded(old), apps[role + ".elf"]
     # The Runtime restores configured Home after this zero-service child returns.
     # No second copy of Home, duplicate background clients or extra grants exist.
@@ -197,6 +208,7 @@ def stage(store: Store, apps: Store, services: Store, profile: dict[str, Any],
         "unchanged_files": len(store) - len(changed),
         "home_sha256": sha(out["default.elf"]), "return_sha256": sha(out["clock.elf"]),
         "old_return_bytes": len(store["clock.elf"]), "return_bytes": len(out["clock.elf"]),
+        "manifest_sha256": {role + ".json": sha(out[role + ".json"]) for role in ROLES},
     }
     return out, report
 

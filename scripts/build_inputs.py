@@ -54,3 +54,23 @@ def verify_dependency(root, expected, paths):
     if not files:
         raise RuntimeError(f'No verified dependency inputs at {root}')
     return {'commit': actual, 'files_sha256': files}
+
+
+def native_profile_inputs(profile, system, utilities):
+    """Keep historical profiles reproducible and admit the exact recovered pair.
+
+    Callers must still verify_dependency() for each path that enters a build.
+    Never combine a recovered dependency with one from a historical profile.
+    """
+    recovered = {
+        'system': '40e7222b390023a79288ddc369ffa2f485f85486',
+        'utilities': '2e3fb04c17119a6371a3f286efbdf178ab9673eb',
+    }
+    actual = {name: git(root, 'rev-parse', 'HEAD').decode().strip()
+              for name, root in [('system', system), ('utilities', utilities)]}
+    requested = {name: profile[name] for name in recovered}
+    if actual == requested:
+        return profile
+    if actual != recovered:
+        raise RuntimeError('Dependencies do not match a complete native Home profile')
+    return {**profile, **recovered, 'original_pins': requested}

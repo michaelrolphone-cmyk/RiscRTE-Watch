@@ -21,7 +21,7 @@ text,tagged_changes=tagged_alarm(fixture_source.read_text())
 changes = [
  ('static bool fast_diagnostic(const char*s){','static bool fast_diagnostic(const char*s){fprintf(stderr,"%s\\n",s);'),
  ('static const risc_runtime_api_v1 fast_runtime=','static risc_runtime_api_v1 fast_runtime='),
- ('int main(void){','int inherited_fast_main(void){'),
+ ('int WATCH_FAST_WAKE_TEST_ENTRY(void){','int inherited_fast_main(void){'),
 ]
 for before,after in changes:
  assert text.count(before)==1,(before,text.count(before));text=text.replace(before,after)
@@ -29,11 +29,17 @@ changes=tagged_changes+changes
 def replace_once(value,before,after):
  assert value.count(before)==1,(before,value.count(before))
  changes.append((before,after));return value.replace(before,after)
-quick_text=replace_once(quick_text,'static int32_t face_get(void*c,const char*k,void*b,uint32_t n,uint32_t*z){(void)c;*z=0;','static int32_t face_get(void*c,const char*k,void*b,uint32_t n,uint32_t*z){(void)c;*z=0;if(hc_dnd_save_case()&&!strcmp(k,PQA_DND_KEY)){if(!b&&n)return RISC_KEY_VALUE_INVALID;*z=1;if(n<1)return RISC_KEY_VALUE_BUFFER_SMALL;*(uint8_t*)b=hc_dnd_value;return RISC_KEY_VALUE_OK;}')
-quick_text=replace_once(quick_text,'static bool battery(void*c,risc_battery_sample_v1*s){(void)c;','static bool battery(void*c,risc_battery_sample_v1*s){(void)c;assert(!hc_battery_detached);')
+quick_text=replace_once(quick_text,'static int32_t face_get(void*c,const char*k,void*b,uint32_t n,uint32_t*z){FIXTURE_AUTHORITY_CHECK();(void)c;*z=0;','static int32_t face_get(void*c,const char*k,void*b,uint32_t n,uint32_t*z){FIXTURE_AUTHORITY_CHECK();(void)c;*z=0;if(hc_dnd_save_case()&&!strcmp(k,PQA_DND_KEY)){if(!b&&n)return RISC_KEY_VALUE_INVALID;*z=1;if(n<1)return RISC_KEY_VALUE_BUFFER_SMALL;*(uint8_t*)b=hc_dnd_value;return RISC_KEY_VALUE_OK;}')
+quick_text=replace_once(quick_text,'static bool battery(void*c,risc_battery_sample_v1*s){FIXTURE_AUTHORITY_CHECK();(void)c;','static bool battery(void*c,risc_battery_sample_v1*s){FIXTURE_AUTHORITY_CHECK();(void)c;assert(!hc_battery_detached);')
 quick_text=replace_once(quick_text,'assert(atomic_publishing);','assert(atomic_publishing);if(hc_dnd_save_case()&&!strcmp(k,PQA_DND_KEY)){assert(n==1);hc_dnd_value=*(const uint8_t*)b;++hc_dnd_writes;return RISC_KEY_VALUE_OK;}')
 text=replace_once(text,'#include "quick_clock_test.c"','#include "derived_quick.c"')
-before='if(face.time_valid){twatch_rtc_time_v1 raw={0},expected={0};assert(watch_runtime_calendar(native_time.epoch_seconds,&raw));assert(watch_display_time(&raw,&expected));assert(!memcmp(&face.time,&expected,sizeof(expected)));}'
+before='''if(face.time_valid){twatch_rtc_time_v1 expected={0};
+#ifdef WATCH_NATIVE_TIME_AUTHORITY
+   uint16_t fraction;assert(watch_runtime_read(&native_clock,&expected,&fraction));
+#else
+   twatch_rtc_time_v1 raw={0};assert(watch_runtime_calendar(native_time.epoch_seconds,&raw));assert(watch_display_time(&raw,&expected));
+#endif
+   assert(!memcmp(&face.time,&expected,sizeof(expected)));}'''
 text=replace_once(text,before,'if(face.time_valid)hc_shared_expected();')
 text=replace_once(text,'static void check_io(void){assert(!retained_fence);}','static void check_io(void){assert(!retained_fence&&!hc_query_pure);}')
 for op in ('status','step','refresh','ack'):
