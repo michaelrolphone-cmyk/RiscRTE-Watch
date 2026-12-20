@@ -1467,6 +1467,29 @@ static void clock_exit_checkpoint(unsigned line) {
     }
     (void)client.write(client.invocation,text,sizeof(text)-1);
 }
+#ifdef WATCH_CLOCK_LAUNCHER
+static bool clock_load_sleep_settings(void) {
+    /* Read once per fresh Clock invocation, release the grant before sleep.
+     * Settings returns through a fresh Clock, and deep wake boots default. */
+    sleep_mode=WATCH_DEFAULT_SLEEP_MODE;
+    if(!CLOCK_WAKE_MARK("sleep-settings-begin"))return false;
+    risc_runtime_capability_v1 sg={.struct_size=sizeof(sg)};
+    bool sleep_settings_open=rt->acquire(RISC_KEY_VALUE_CAPABILITY,RISC_KEY_VALUE_API_V1,PORTABLE_SLEEP_STORE_INSTANCE,&sg);
+    if(!clock_canvas_live())return false;
+    if(sleep_settings_open) {
+        int loaded=watch_sleep_load(sg.api,&sleep_mode);
+        if(!clock_canvas_live())return false;
+        bool released=rt->release(&sg);
+        if(!clock_canvas_live())return false;
+        if(!released){clock_exit_checkpoint(__LINE__);return false;}
+        const char *fallback=watch_sleep_fallback_diagnostic(loaded);
+        if(fallback)rt->diagnostic(fallback);
+    } else rt->diagnostic(watch_sleep_fallback_diagnostic(PORTABLE_SLEEP_UNAVAILABLE));
+    if(!CLOCK_WAKE_MARK("sleep-settings-end"))return false;
+    rt->diagnostic(sleep_mode==PORTABLE_SLEEP_DEEP?"WATCH_CLOCK mode=deep":sleep_mode==PORTABLE_SLEEP_LIGHT?"WATCH_CLOCK mode=light":"WATCH_CLOCK mode=hybrid");
+    return clock_canvas_live();
+}
+#endif
 #include "quick_pending.inc"
 __attribute__((visibility("default"))) void app_main(void) {
     clock_touch_retained=clock_runtime_unavailable=false;
@@ -1717,24 +1740,7 @@ __attribute__((visibility("default"))) void app_main(void) {
     if(!clock_resident_init()){return;}
     if(clock_resident_enabled) {
 #ifdef WATCH_CLOCK_LAUNCHER
-    /* Read once per fresh Clock invocation, release the grant before sleep.
-     * Settings returns through a fresh Clock, and deep wake boots default. */
-    sleep_mode=PORTABLE_SLEEP_HYBRID;
-    CLOCK_WAKE_MARK("sleep-settings-begin");
-    risc_runtime_capability_v1 sg={.struct_size=sizeof(sg)};
-    bool sleep_settings_open=rt->acquire(RISC_KEY_VALUE_CAPABILITY,RISC_KEY_VALUE_API_V1,PORTABLE_SLEEP_STORE_INSTANCE,&sg);
-    if(!clock_canvas_live())return;
-    if(sleep_settings_open) {
-        int loaded=portable_sleep_load(sg.api,&sleep_mode);
-        if(!clock_canvas_live())return;
-        bool released=rt->release(&sg);
-        if(!clock_canvas_live())return;
-        if(!released){clock_exit_checkpoint(__LINE__);goto done;}
-        if(loaded==PORTABLE_SLEEP_INVALID || loaded==PORTABLE_SLEEP_UNAVAILABLE)
-            rt->diagnostic("WATCH_CLOCK settings=unreadable default=hybrid");
-    } else rt->diagnostic("WATCH_CLOCK settings=unavailable default=hybrid");
-    CLOCK_WAKE_MARK("sleep-settings-end");
-    rt->diagnostic(sleep_mode==PORTABLE_SLEEP_DEEP?"WATCH_CLOCK mode=deep":sleep_mode==PORTABLE_SLEEP_LIGHT?"WATCH_CLOCK mode=light":"WATCH_CLOCK mode=hybrid");
+        if(!clock_load_sleep_settings())goto done;
 #endif
         int32_t resumed=clock_resident_run(NULL);
         if(resumed==RISC_RESIDENT_RETAINED)return;
@@ -1777,24 +1783,7 @@ __attribute__((visibility("default"))) void app_main(void) {
     if(!clock_resident_enabled) {
 #endif
 #ifdef WATCH_CLOCK_LAUNCHER
-    /* Read once per fresh Clock invocation, release the grant before sleep.
-     * Settings returns through a fresh Clock, and deep wake boots default. */
-    sleep_mode=WATCH_DEFAULT_SLEEP_MODE;
-    if(!CLOCK_WAKE_MARK("sleep-settings-begin"))goto done;
-    risc_runtime_capability_v1 sg={.struct_size=sizeof(sg)};
-    bool sleep_settings_open=rt->acquire(RISC_KEY_VALUE_CAPABILITY,RISC_KEY_VALUE_API_V1,PORTABLE_SLEEP_STORE_INSTANCE,&sg);
-    if(!clock_canvas_live())return;
-    if(sleep_settings_open) {
-        int loaded=watch_sleep_load(sg.api,&sleep_mode);
-        if(!clock_canvas_live())return;
-        bool released=rt->release(&sg);
-        if(!clock_canvas_live())return;
-        if(!released){clock_exit_checkpoint(__LINE__);goto done;}
-        const char *fallback=watch_sleep_fallback_diagnostic(loaded);
-        if(fallback)rt->diagnostic(fallback);
-    } else rt->diagnostic(watch_sleep_fallback_diagnostic(PORTABLE_SLEEP_UNAVAILABLE));
-    if(!CLOCK_WAKE_MARK("sleep-settings-end"))goto done;
-    rt->diagnostic(sleep_mode==PORTABLE_SLEEP_DEEP?"WATCH_CLOCK mode=deep":sleep_mode==PORTABLE_SLEEP_LIGHT?"WATCH_CLOCK mode=light":"WATCH_CLOCK mode=hybrid");
+    if(!clock_load_sleep_settings())goto done;
 #endif
 #ifdef WATCH_RESIDENT_HOST
     }

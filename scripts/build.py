@@ -73,7 +73,7 @@ compiler=subprocess.check_output([a.cc,'--version'],text=True).splitlines()[0]
 if '15.2.0' not in compiler or 'esp-15.2.0_20251204' not in compiler:raise RuntimeError('Expected the pinned native ESP32-S3 GCC 15.2.0 toolchain')
 from merged_sdk import headers, sources as stage_sources
 staged_sources=stage_sources(out,S,ROOT)
-includes=[headers(out,S,U,ROOT),ROOT/'include',staged_sources]
+includes=[headers(out,S,U,ROOT,native_alarm_v2=a.native_alarm_v2),ROOT/'include',staged_sources]
 performance=None
 if a.native_performance_runtime:
  runtime=a.native_performance_runtime.resolve()
@@ -97,7 +97,7 @@ incs=['-I'+str(x) for x in includes]
 common=['-Os','-fPIC','-mtext-section-literals','-mlongcalls','-fvisibility=hidden','-ffreestanding','-fno-builtin','-Wall','-Wextra','-Werror','-ffunction-sections','-fdata-sections']
 effect=out/'boot-effect.o'
 subprocess.run([a.cc.removesuffix('gcc')+'g++','-std=c++11',*common,'-fno-exceptions','-fno-rtti','-fno-threadsafe-statics',*incs,'-c',str(ROOT/'apps/clock/effects/boot.cpp'),'-o',str(effect)],check=True)
-sources=[ROOT/'apps/clock/crown.c',ROOT/'apps/clock/viewport.c',ROOT/'apps/clock/capability_clients.c',ROOT/'apps/clock/quick_radios.c',ROOT/'apps/clock/nova/nova.c',ROOT/'apps/clock/points_projection.c',ROOT/'apps/clock/effects/divdi3.c',*[staged_sources/n for n in ('quick_actions.c','quick_render.c','quick_session.c')],effect]
+sources=[ROOT/'apps/clock/crown.c',ROOT/'apps/clock/viewport.c',ROOT/'apps/clock/capability_clients.c',ROOT/'apps/clock/quick_radios.c',ROOT/'apps/clock/nova/nova.c',ROOT/'apps/clock/points_projection.c',ROOT/'apps/clock/effects/divdi3.c',*[staged_sources/n for n in ('quick_actions.c','quick_render.c')],ROOT/'apps/clock/watch_quick_session.c',effect]
 sources += [S/'lib/PortableApps/src/PortableAutomaticProvision.c',S/'lib/PortableApps/src/PortableNetworkSession.c']
 if a.time_authority=='native':sources += [S/'lib/PortableApps/src'/n for n in ('PortableTimeZone.c','PortableTimeZoneCatalog.c','PortableTimeZonePreference.c')]
 if a.shared_view_output:

@@ -17,7 +17,7 @@ def verify_shared_headers(home):
             raise ValueError('Shared SDK header differs from published pin: '+name)
 
 
-def headers(output, system, utilities, home):
+def headers(output, system, utilities, home, *, native_alarm_v2=False):
     home=Path(home)
     clock=home/'sdk/app/RiscRuntimeClockV1.h'
     if clock.exists():
@@ -31,6 +31,10 @@ def headers(output, system, utilities, home):
                    utilities/'lib/Contexts/include', home/'sdk/driver', home/'sdk/app'):
         for path in source.glob('*.h'):
             shutil.copyfile(path, target/path.name)
+    if native_alarm_v2:
+        # The native scheduler and the optional shared facade use distinct
+        # feature bits. Use the selected, verified Utilities profile here.
+        shutil.copyfile(utilities/'lib/Alarm/include/AlarmServiceV2.h',target/'AlarmServiceV2.h')
     # The common status extension is append-only; use the selected shared
     # writer contract rather than the extracted pre-BUSY constant list.
     shutil.copyfile(system/'lib/PortableApps/include/RiscKeyValueV1.h',target/'RiscKeyValueV1.h')

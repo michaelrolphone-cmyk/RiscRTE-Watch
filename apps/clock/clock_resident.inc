@@ -190,7 +190,7 @@ static int32_t clock_resident_policy_lane(risc_resident_reply_v1 *reply,uint32_t
     if(!clock_low_battery_poll(now)||!clock_resident_alive())return clock_resident_retain();
     uint32_t idle_ms=clock_quick.idle_ms;
 #else
-    uint32_t idle_ms=60000u;
+    uint32_t idle_ms=WATCH_DEFAULT_IDLE_MS;
 #endif
     if((force||(idle_ms&&(uint32_t)(now-clock_resident_activity)>=idle_ms))&&watch_capabilities_can_sleep(&device_clients)) {
 #ifdef WATCH_RUNTIME_FEATURES
