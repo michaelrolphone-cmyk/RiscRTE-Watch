@@ -13,6 +13,8 @@ prefix=r'''
 #include <stdbool.h>
 #include <assert.h>
 #include <stdio.h>
+static bool canvas_live=true;
+static bool clock_canvas_live(void){return canvas_live;}
 static bool clock_touch_retained,clock_runtime_unavailable,clock_contexts_uncertain,launcher_swipe_pending,clock_crash_modal,clock_alarm_modal;
 static uint32_t launcher_sampled_at,raw,quantum=1,origin,event_at,cost;static unsigned reads,samples,yields,contexts,callbacks,last_sample;
 static unsigned fault_read,fault_sample,fault_context,fault_kind,halt_read;static bool stopped,backwards;static unsigned picker;
@@ -44,6 +46,7 @@ int main(void){unsigned cases=0;
  for(unsigned n=1;n<=8;++n){reset();fault_read=n;bool ok=pace_frame_policy(0,false);if(clock_runtime_unavailable){assert(!ok&&reads==n);}cases++;}
 #ifdef WATCH_CONTEXTS_CLIENT
  reset();fault_context=1;assert(!pace_frame_policy(0,false));assert(!samples&&clock_contexts_uncertain);cases++;
+ reset();canvas_live=false;assert(!clock_contexts_capture_checkpoint(NULL)&&!callbacks);canvas_live=true;cases++;
 #endif
 #ifdef WATCH_CRASH_REPORT
  reset();clock_crash_modal=true;event_at=0;assert(pace_frame_policy(0,false)&&raw==20&&!samples&&!launcher_swipe_pending);cases++;
