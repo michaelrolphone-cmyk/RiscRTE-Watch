@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('build_inputs',ROOT/'scripts/build_inputs.py')
@@ -18,17 +19,34 @@ class Inputs(unittest.TestCase):
                   and any(ast.unparse(target)=="manifest['version']" for target in node.targets)]
         self.assertEqual(len(versions),1)
         version=versions[0]
-        self.assertIsInstance(version,ast.IfExp)
-        self.assertEqual(ast.unparse(version.test),'a.serial_transfer_mode')
-        self.assertEqual(ast.literal_eval(version.body),'0.20.4')
-        version=version.orelse
-        self.assertIsInstance(version,ast.IfExp)
-        self.assertEqual(ast.unparse(version.test),'a.automatic_provision')
-        self.assertEqual(ast.literal_eval(version.body),'0.20.3')
-        self.assertEqual(ast.literal_eval(version.orelse),'0.19.3')
-        self.assertEqual(json.loads((ROOT/'apps/clock/default.json').read_text())['version'],'0.19.3')
+        self.assertEqual(ast.literal_eval(version),'0.27.0')
+        self.assertEqual(json.loads((ROOT/'apps/clock/default.json').read_text())['version'],'0.21.0')
         self.assertEqual(json.loads((ROOT/'apps/clock/clock.json').read_text())['version'],'0.15.0')
         self.assertEqual(json.loads((ROOT/'apps/clock/manifest.json').read_text())['version'],'0.8.0')
+
+    def test_resident_host_export(self):
+        source=(ROOT/'scripts/build.py').read_text()
+        self.assertIn("'-DWATCH_RESIDENT_HOST'",source)
+        self.assertIn("'apps/clock/clock_resident.inc'",source)
+        self.assertIn("{'app_main','risc_resident_app_descriptor_v1'} if role=='default' else {'app_main'}",source)
+        self.assertIn("exports!=exports_expected",source)
+
+    def test_native_profiles_require_a_complete_pair(self):
+        profile = json.loads((ROOT/'profiles/native-quick-actions.json').read_text())
+        restored = ['40e7222b390023a79288ddc369ffa2f485f85486', '2e3fb04c17119a6371a3f286efbdf178ab9673eb']
+        original = [profile['system'], profile['utilities']]
+
+        def resolve(*pair):
+            with patch.object(module, 'git', side_effect=[sha.encode() for sha in pair]):
+                return module.native_profile_inputs(profile, 'System', 'Utilities')
+
+        self.assertEqual(resolve(*original), profile)
+        selected = resolve(*restored)
+        self.assertEqual([selected['system'], selected['utilities']], restored)
+        self.assertEqual(selected['original_pins'], dict(zip(('system', 'utilities'), original)))
+        for pair in [(restored[0], original[1]), (original[0], restored[1]), ('0'*40, '0'*40)]:
+            with self.assertRaisesRegex(RuntimeError, 'complete native Home profile'):
+                resolve(*pair)
 
     def test_pinned_bytes_and_rejection(self):
         with tempfile.TemporaryDirectory() as directory:
